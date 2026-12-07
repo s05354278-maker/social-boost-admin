@@ -456,6 +456,7 @@ function SocialBoostAdmin({ onLogout }) {
   const [syncing, setSyncing] = useState(false);
   const [toast, setToast] = useState(null);
   const [drawer, setDrawer] = useState(null);
+  const [lastUpdatedService, setLastUpdatedService] = useState(null);
 
   const pageMeta = useMemo(() => navItems.find((item) => item.id === page) || navItems[0], [page]);
 
@@ -596,7 +597,7 @@ function SocialBoostAdmin({ onLogout }) {
             />
           )}
           {page === "services" && (
-            <ServicesPage data={currentData} onRefresh={() => refreshSection("services", API.services)} onOpen={(service) => setDrawer({ type: "service", service })} notify={notify} />
+            <ServicesPage data={currentData} lastUpdatedService={lastUpdatedService} onRefresh={() => refreshSection("services", API.services)} onOpen={(service) => setDrawer({ type: "service", service })} notify={notify} />
           )}
           {page === "content" && (
             <ContentPage data={currentData} onRefresh={() => refreshSection("content", API.content)} onOpen={(item) => setDrawer({ type: "content", item })} notify={notify} />
@@ -632,7 +633,25 @@ function SocialBoostAdmin({ onLogout }) {
           />
         ) : null}
         {drawer?.type === "payment" ? <PaymentDrawer payment={drawer.payment} notify={notify} /> : null}
-        {drawer?.type === "service" ? (drawer.service.__layoutEditor ? <ServiceLayoutDrawer service={drawer.service} notify={notify} /> : <ServiceDrawer service={drawer.service} notify={notify} />) : null}
+        {drawer?.type === "service" ? (drawer.service.__layoutEditor ? (
+          <ServiceLayoutDrawer
+            key={drawer.service.id}
+            service={drawer.service}
+            notify={notify}
+            onLayoutUpdated={(updatedService) => {
+              setLastUpdatedService(updatedService);
+              setData((cur) => ({
+                ...cur,
+                services: (cur.services || []).map((s) => (s.id === updatedService.id ? { ...s, ...updatedService } : s))
+              }));
+              setDrawer((cur) => (
+                cur?.type === "service" && cur.service?.id === updatedService.id
+                  ? { ...cur, service: { ...cur.service, ...updatedService, __layoutEditor: cur.service.__layoutEditor } }
+                  : cur
+              ));
+            }}
+          />
+        ) : <ServiceDrawer service={drawer.service} notify={notify} />) : null}
         {drawer?.type === "content" ? (
           <ContentDrawer
             item={drawer.item}
@@ -1013,7 +1032,45 @@ function OrdersPage({ data, onRefresh, notify, onOrderUpdated }) {
   );
 }
 
-function ServicesPage({ data, onRefresh, onOpen, notify }) {
+function ImageUrlField({ value, onChange, placeholder, previewHeight = 260 }) {
+  const [failedUrl, setFailedUrl] = useState(null);
+  const raw = value || "";
+  const trimmed = raw.trim();
+  const imgError = Boolean(trimmed) && failedUrl === trimmed;
+
+  return (
+    <div>
+      <input
+        value={raw}
+        placeholder={placeholder || "Paste direct image link (e.g. https://i.ibb.co/... or https://i.postimg.cc/...)"}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {trimmed && trimmed.includes("ibb.co/") && !trimmed.includes("i.ibb.co/") && (
+        <p style={{ fontSize: 11, color: "#e11d48", marginTop: 4, lineHeight: 1.4 }}>
+          ⚠️ <strong>Viewer link detected!</strong> ImgBB webpage links (<code>ibb.co/...</code>) won't load. Right-click the image on ImgBB and select <strong>"Copy image address"</strong> (starts with <code>https://i.ibb.co/...</code>).
+        </p>
+      )}
+      {trimmed && (
+        <div style={{ marginTop: 6, borderRadius: 8, overflow: "hidden", border: "1px solid #e2e8f0", background: "#000", textAlign: "center" }}>
+          {!imgError ? (
+            <img
+              src={trimmed}
+              alt="preview"
+              style={{ maxHeight: previewHeight, width: "100%", objectFit: "contain" }}
+              onError={() => setFailedUrl(trimmed)}
+            />
+          ) : (
+            <div style={{ color: "#f87171", padding: 12, fontSize: 11 }}>
+              Unable to load image. Make sure the link is a direct image URL (ends with .jpg/.png/.webp or starts with i.ibb.co).
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ServicesPage({ data, lastUpdatedService, onRefresh, onOpen, notify }) {
   const [tab, setTab] = useState("services");
   const [services, setServices] = useState([]);
   const [variants, setVariants] = useState([]);
@@ -1117,6 +1174,12 @@ function ServicesPage({ data, onRefresh, onOpen, notify }) {
     fetchServices();
   }, []);
 
+  useEffect(() => {
+    if (!lastUpdatedService?.id) return;
+    setServices((items) => items.map((s) => (s.id === lastUpdatedService.id ? { ...s, ...lastUpdatedService } : s)));
+    setSelectedService((cur) => (cur?.id === lastUpdatedService.id ? { ...cur, ...lastUpdatedService } : cur));
+  }, [lastUpdatedService]);
+
   async function loadVariants(service) {
     if (!service) return;
     setSelectedService(service);
@@ -1158,7 +1221,7 @@ function ServicesPage({ data, onRefresh, onOpen, notify }) {
         type === "service"
           ? { name: "", category: "Instagram", displayLayout: "row", iconName: "Sparkles", iconUrl: "", descriptionImageUrl: "", status: "Active" }
           : type === "variant"
-          ? { name: "", title: "", speed: "Instant (0–15m)", exampleLink: "https://example.com", iconName: "Sparkles", descriptionImageUrl: "", status: "Active" }
+          ? { name: "", title: "", speed: "Instant (0–15m)", exampleLink: "https://example.com", iconName: "Sparkles", iconUrl: "", descriptionImageUrl: "", status: "Active" }
           : { name: "", price: 100, min: "100", max: "10000", guarantee: "Verified Audience Retention", descriptionImageUrl: "", providerServiceId: "", rfPrice: "", status: "Active" }
     });
   }
@@ -1166,11 +1229,14 @@ function ServicesPage({ data, onRefresh, onOpen, notify }) {
   function openEdit(type, value) {
     const cleanValue = { ...value };
     if (type === "service") {
+      cleanValue.iconUrl = cleanValue.iconUrl || "";
       cleanValue.descriptionImageUrl = cleanValue.descriptionImageUrl || cleanValue.imageUrl || "";
+      cleanValue.visible = cleanValue.visible !== false && String(cleanValue.visible).toLowerCase() !== "false";
     }
     if (type === "variant") {
       delete cleanValue.priceLabel;
       delete cleanValue.price;
+      cleanValue.iconUrl = cleanValue.iconUrl || "";
       cleanValue.descriptionImageUrl = cleanValue.descriptionImageUrl || cleanValue.imageUrl || "";
     }
     if (type === "subVariant") {
@@ -1188,11 +1254,13 @@ function ServicesPage({ data, onRefresh, onOpen, notify }) {
         const result = mode === "create" ? await adminApi.create(API.services, value) : await adminApi.save(API.service(value.id), value);
         const saved = result?.data || result || value;
         setServices((items) => mode === "create" ? [...items, saved] : items.map((x) => x.id === saved.id ? { ...x, ...saved } : x));
+        setSelectedService((cur) => (mode === "create" ? saved : cur?.id === saved.id ? { ...cur, ...saved } : cur));
       } else if (type === "variant") {
         const path = mode === "create" ? API.serviceVariants(service.id) : API.serviceVariant(service.id, value.id);
         const result = mode === "create" ? await adminApi.create(path, value) : await adminApi.save(path, value);
         const saved = result?.data || result || value;
         setVariants((items) => mode === "create" ? [...items, saved] : items.map((x) => x.id === saved.id ? { ...x, ...saved } : x));
+        setSelectedVariant((cur) => (mode === "create" ? saved : cur?.id === saved.id ? { ...cur, ...saved } : cur));
       } else {
         const path = mode === "create" ? API.serviceSubVariants(service.id, variant.id) : API.serviceSubVariant(service.id, variant.id, value.id);
         const result = mode === "create" ? await adminApi.create(path, value) : await adminApi.save(path, value);
@@ -1573,41 +1641,25 @@ function ServicesPage({ data, onRefresh, onOpen, notify }) {
                       <option value="row">Horizontal row (Home)</option>
                       <option value="grid">Platform grid (More platforms)</option>
                     </select>
-                  ) : key === "descriptionImageUrl" ? (
-                    <div>
-                      <input
-                        value={val || ""}
-                        placeholder="Paste direct image link (e.g. https://i.ibb.co/... or https://i.postimg.cc/...)"
-                        onChange={(e) => setEditor((v) => ({ ...v, value: { ...v.value, [key]: e.target.value } }))}
-                      />
-                      {val && val.includes("ibb.co/") && !val.includes("i.ibb.co/") && (
-                        <p style={{ fontSize: 11, color: "#e11d48", marginTop: 4, lineHeight: 1.4 }}>
-                          ⚠️ <strong>Viewer link detected!</strong> ImgBB webpage links (<code>ibb.co/...</code>) won't load. Right-click the image on ImgBB and select <strong>"Copy image address"</strong> (starts with <code>https://i.ibb.co/...</code>).
-                        </p>
-                      )}
-                      {val && (
-                        <div style={{ marginTop: 6, borderRadius: 8, overflow: "hidden", border: "1px solid #e2e8f0", background: "#000", textAlign: "center" }}>
-                          <img
-                            src={val}
-                            alt="preview"
-                            style={{ maxHeight: 260, width: "100%", objectFit: "contain" }}
-                            onError={(e) => {
-                              e.currentTarget.style.display = 'none';
-                              const parent = e.currentTarget.parentElement;
-                              if (parent && !parent.querySelector('.err-msg')) {
-                                const msg = document.createElement('div');
-                                msg.className = 'err-msg';
-                                msg.style.color = '#f87171';
-                                msg.style.padding = '12px';
-                                msg.style.fontSize = '11px';
-                                msg.innerText = 'Unable to load image. Make sure the link is a direct image URL (ends with .jpg/.png or starts with i.ibb.co)';
-                                parent.appendChild(msg);
-                              }
-                            }}
-                          />
-                        </div>
-                      )}
-                    </div>
+                  ) : key === "visible" ? (
+                    <select
+                      value={val !== false && String(val).toLowerCase() !== "false" ? "true" : "false"}
+                      onChange={(e) => setEditor((v) => ({ ...v, value: { ...v.value, [key]: e.target.value === "true" } }))}
+                    >
+                      <option value="true">Visible</option>
+                      <option value="false">Hidden</option>
+                    </select>
+                  ) : key === "descriptionImageUrl" || key === "iconUrl" ? (
+                    <ImageUrlField
+                      value={val || ""}
+                      previewHeight={key === "iconUrl" ? 72 : 260}
+                      placeholder={
+                        key === "iconUrl"
+                          ? "Paste direct logo/icon URL (e.g. https://i.ibb.co/...)"
+                          : "Paste direct image link (e.g. https://i.ibb.co/... or https://i.postimg.cc/...)"
+                      }
+                      onChange={(nextVal) => setEditor((v) => ({ ...v, value: { ...v.value, [key]: nextVal } }))}
+                    />
                   ) : key === "providerServiceId" ? (
                     <input
                       value={val ?? ""}
@@ -2570,9 +2622,43 @@ function RedFamosaPage({ onSync, syncing, onRefresh, notify }) {
 
 function RFItem({ icon: Icon, title, text }) { return <div className="rf-item"><div className="rf-item-icon"><Icon size={17} /></div><div><strong>{title}</strong><span>{text}</span></div></div>; }
 
-function ServiceLayoutDrawer({ service, notify }) {
-  const [layout, setLayout] = useState({ displayLayout: service.displayLayout || "grid", visible: service.visible !== false, sortOrder: service.sortOrder || 0, countLabel: service.countLabel || "", iconName: service.iconName || "Sparkles", iconUrl: service.iconUrl || "" });
-  async function save() { try { await apiFetch(API.serviceLayout(service.id), { method: "PUT", body: JSON.stringify(layout) }); notify("Grid saved", `Service ${service.id} layout was sent to the backend.`); } catch (e) { notify("Grid save failed", e.message || "Backend rejected the layout."); } }
+function ServiceLayoutDrawer({ service, notify, onLayoutUpdated }) {
+  const buildInitialLayout = (srv) => ({
+    displayLayout: srv?.displayLayout || "grid",
+    visible: srv?.visible !== false,
+    sortOrder: Number.isFinite(Number(srv?.sortOrder)) ? Number(srv.sortOrder) : 0,
+    countLabel: srv?.countLabel || "",
+    iconName: srv?.iconName || "Sparkles",
+    iconUrl: srv?.iconUrl || ""
+  });
+  const [layout, setLayout] = useState(() => buildInitialLayout(service));
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setLayout(buildInitialLayout(service));
+  }, [service]);
+
+  async function save() {
+    setBusy(true);
+    try {
+      const payload = deepSanitize({
+        ...layout,
+        iconUrl: (layout.iconUrl || "").trim()
+      });
+      const res = await apiFetch(API.serviceLayout(service.id), {
+        method: "PUT",
+        body: JSON.stringify(payload)
+      });
+      const updatedService = res?.data || { ...service, ...payload };
+      if (onLayoutUpdated) onLayoutUpdated(updatedService);
+      notify("Grid saved", `Service ${service.id} layout and icon were saved to the backend.`);
+    } catch (e) {
+      notify("Grid save failed", e.message || "Backend rejected the layout.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="drawer-stack">
       <div className="drawer-banner"><LayoutDashboard size={19} /><div><strong>{service.name}</strong><span>Customer service grid presentation</span></div></div>
@@ -2581,9 +2667,20 @@ function ServiceLayoutDrawer({ service, notify }) {
       <label>Sort order<input type="number" value={layout.sortOrder} onChange={(e) => setLayout((v) => ({ ...v, sortOrder: Number(e.target.value) }))} /></label>
       <label>Count label<input value={layout.countLabel} onChange={(e) => setLayout((v) => ({ ...v, countLabel: e.target.value }))} placeholder="e.g. 12 tiers" /></label>
       <label>Icon name<input value={layout.iconName} onChange={(e) => setLayout((v) => ({ ...v, iconName: e.target.value }))} /></label>
-      <label>Icon URL<input value={layout.iconUrl} onChange={(e) => setLayout((v) => ({ ...v, iconUrl: e.target.value }))} /></label>
+      <label>
+        Icon URL
+        <ImageUrlField
+          value={layout.iconUrl}
+          previewHeight={72}
+          placeholder="Paste direct logo/icon URL (e.g. https://i.ibb.co/...)"
+          onChange={(nextVal) => setLayout((v) => ({ ...v, iconUrl: nextVal }))}
+        />
+      </label>
       <div className="security-note"><Lock size={16} /><span>Provider service IDs/rates remain backend/provider data. This editor controls customer-facing presentation only.</span></div>
-      <button className="full-button" onClick={save}><CheckCircle2 size={15} /> Save grid settings</button>
+      <button className="full-button" onClick={save} disabled={busy}>
+        {busy ? <RefreshCw className="spin" size={15} /> : <CheckCircle2 size={15} />}
+        {busy ? "Saving…" : "Save grid settings"}
+      </button>
     </div>
   );
 }
