@@ -285,6 +285,38 @@ function currency(value) {
   }).format(Number(value || 0));
 }
 
+const IST_TIME_ZONE = "Asia/Kolkata";
+
+/** Formats ISO/SQL timestamps consistently in India Standard Time (Asia/Kolkata). */
+function formatIstDateTime(value) {
+  if (!value) return "";
+  const str = String(value).trim();
+  const isIsoOrSql = /^\d{4}-\d{2}-\d{2}[T\s]/.test(str);
+  const dt = new Date(str);
+  if (!isIsoOrSql || isNaN(dt.getTime())) return str;
+  const datePart = dt.toLocaleDateString("en-US", {
+    timeZone: IST_TIME_ZONE,
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+  const timePart = dt.toLocaleTimeString("en-US", {
+    timeZone: IST_TIME_ZONE,
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  });
+  return `${datePart} ${timePart}`;
+}
+
+/** Converts a parseable date value into YYYY-MM-DD in Asia/Kolkata. */
+function toIstDateKey(value) {
+  if (!value) return "";
+  const dt = new Date(value);
+  if (isNaN(dt.getTime())) return "";
+  return dt.toLocaleDateString("en-CA", { timeZone: IST_TIME_ZONE });
+}
+
 function cn(...parts) {
   return parts.filter(Boolean).join(" ");
 }
@@ -767,9 +799,8 @@ function PaymentsPage({ data, onRefresh, onOpen, notify }) {
     const textMatch = `${p.id} ${p.user} ${p.email || ""} ${p.method} ${p.time} ${p.status} ${p.credit}`.toLowerCase().includes(search.toLowerCase());
     let dateMatch = true;
     if (startDate || endDate) {
-      const d = new Date(p.created || p.date || p.time);
-      if (!isNaN(d.getTime())) {
-        const itemDay = d.toISOString().split("T")[0];
+      const itemDay = toIstDateKey(p.createdAt || p.created || p.date || p.time);
+      if (itemDay) {
         if (startDate && itemDay < startDate) dateMatch = false;
         if (endDate && itemDay > endDate) dateMatch = false;
       }
@@ -817,7 +848,7 @@ function PaymentsPage({ data, onRefresh, onOpen, notify }) {
           <tbody>
             {filtered.map((p) => (
               <tr key={p.id}>
-                <td><strong>{p.id}</strong><span className="muted-line">Date/Time: {p.time}</span></td>
+                <td><strong>{p.id}</strong><span className="muted-line">Date/Time: {formatIstDateTime(p.time || p.created || p.date)}</span></td>
                 <td><strong>{p.user}</strong>{p.email && <><br /><span style={{ fontSize: 9, color: "#94a3b8" }}>{maskEmail(p.email)}</span></>}</td>
                 <td><strong>{currency(p.amount)}</strong></td>
                 <td><PaymentMethodPill method={p.method} /></td>
@@ -856,9 +887,8 @@ function TransactionsPage({ data, onRefresh }) {
     const textMatch = `${t.id} ${t.user} ${t.email || ""} ${t.type} ${t.created} ${t.status} ${t.direction}`.toLowerCase().includes(search.toLowerCase());
     let dateMatch = true;
     if (startDate || endDate) {
-      const d = new Date(t.created || t.date);
-      if (!isNaN(d.getTime())) {
-        const itemDay = d.toISOString().split("T")[0];
+      const itemDay = toIstDateKey(t.createdAt || t.created || t.date);
+      if (itemDay) {
         if (startDate && itemDay < startDate) dateMatch = false;
         if (endDate && itemDay > endDate) dateMatch = false;
       }
@@ -911,7 +941,7 @@ function TransactionsPage({ data, onRefresh }) {
                   </span>
                 </td>
                 <td><StatusPill status={t.status} /></td>
-                <td>{t.created}</td>
+                <td>{formatIstDateTime(t.createdAt || t.created)}</td>
               </tr>
             ))}
           </tbody>
@@ -1000,7 +1030,7 @@ function OrdersPage({ data, onRefresh, notify, onOrderUpdated }) {
           <tbody>
             {filtered.map((o) => (
               <tr key={o.id}>
-                <td><strong>{o.id}</strong><span className="muted-line">{o.created}</span></td>
+                <td><strong>{o.id}</strong><span className="muted-line">{formatIstDateTime(o.date || o.created)}</span></td>
                 <td><strong>{o.user}</strong>{o.email && <><br /><span style={{ fontSize: 9, color: "#94a3b8" }}>{maskEmail(o.email)}</span></>}</td>
                 <td>{o.service}</td>
                 <td>{Number(o.qty || 0).toLocaleString("en-IN")}</td>
@@ -2360,7 +2390,7 @@ function RedFamosaPage({ onSync, syncing, onRefresh, notify }) {
     try {
       const d = new Date(isoStr);
       if (isNaN(d.getTime())) return isoStr;
-      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + " (" + d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ")";
+      return d.toLocaleTimeString('en-US', { timeZone: IST_TIME_ZONE, hour: '2-digit', minute: '2-digit', hour12: true }) + " (" + d.toLocaleDateString('en-US', { timeZone: IST_TIME_ZONE, month: 'short', day: 'numeric' }) + ")";
     } catch {
       return isoStr;
     }
