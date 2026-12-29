@@ -2181,7 +2181,151 @@ function CollectionEditor({ title, route, items, setItems, fields, onSave, busy,
   );
 }
 
+function WelcomeOfferConfigCard({ enabled, serviceId, quantity, rfServices, loadingServices, onReloadServices, onChange }) {
+  const [searchTerm, setSearchTerm] = useState("");
+  const safeList = useMemo(() => (Array.isArray(rfServices) ? rfServices : []), [rfServices]);
+  const filteredServices = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return safeList;
+    return safeList.filter((s) =>
+      `${s.service || ""} ${s.name || ""} ${s.category || ""}`.toLowerCase().includes(q)
+    );
+  }, [safeList, searchTerm]);
+
+  const matchedService = useMemo(
+    () => safeList.find((s) => String(s.service) === String(serviceId || "").trim()) || null,
+    [safeList, serviceId]
+  );
+
+  const qtyNum = Math.max(1, Math.round(Number(quantity) || 100));
+  const minNum = matchedService ? (Number(String(matchedService.min || "1").replace(/[^0-9.]/g, "")) || 1) : null;
+  const minTooHigh = minNum !== null && minNum > qtyNum;
+
+  return (
+    <div className="panel editor-panel">
+      <div className="panel-head">
+        <div>
+          <span className="eyebrow">WELCOME OFFER</span>
+          <h3>Free Instagram Reel Views</h3>
+        </div>
+        <button
+          type="button"
+          className="button secondary"
+          style={{ padding: "5px 10px", fontSize: 11 }}
+          onClick={onReloadServices}
+          disabled={loadingServices}
+          title="Reload Red Famosa services"
+        >
+          <RefreshCw size={13} className={loadingServices ? "spin" : ""} /> Sync list
+        </button>
+      </div>
+
+      <div className="switch-list" style={{ marginBottom: 12 }}>
+        <ToggleRow
+          label="Welcome Reel Offer Switch"
+          text="Give newly registered users (0 orders) a 1-time-per-device free Reel views gift"
+          value={Boolean(enabled)}
+          onChange={() => onChange({ welcomeOfferEnabled: !enabled })}
+        />
+      </div>
+
+      <div className="setting-fields">
+        <div style={{ padding: "10px 12px", background: "#f8fafc", borderRadius: 10, border: "1px solid #cbd5e1", display: "grid", gap: 8 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <strong style={{ fontSize: 11, color: "#1e293b" }}>Pick Red Famosa Service (Optional)</strong>
+            <span style={{ fontSize: 10, color: "#64748b" }}>{filteredServices.length} of {safeList.length} services</span>
+          </div>
+          <input
+            type="text"
+            placeholder="Search e.g. Instagram Reel Views or ID..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            style={{ fontSize: 11, padding: "6px 8px" }}
+          />
+          <select
+            value={String(serviceId || "")}
+            onChange={(e) => onChange({ welcomeOfferServiceId: e.target.value })}
+            style={{ fontSize: 11, padding: "6px 8px" }}
+          >
+            <option value="">
+              {filteredServices.length === 0 ? "No Red Famosa services match search" : "Select Instagram Reel service ID..."}
+            </option>
+            {filteredServices.map((s) => (
+              <option key={s.service} value={String(s.service)}>
+                [{s.service}] {s.name} — Min: {s.min} | ₹{s.rate}/1K
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 10 }}>
+          <label>
+            <span>Assigned Provider Service ID</span>
+            <input
+              type="text"
+              placeholder="e.g. 7052"
+              value={String(serviceId ?? "")}
+              onChange={(e) => onChange({ welcomeOfferServiceId: e.target.value })}
+            />
+          </label>
+          <label>
+            <span>Free Views Quantity</span>
+            <input
+              type="number"
+              min="1"
+              max="10000"
+              value={quantity ?? 100}
+              onChange={(e) => onChange({ welcomeOfferQuantity: e.target.value })}
+            />
+          </label>
+        </div>
+
+        {String(serviceId || "").trim() ? (
+          matchedService ? (
+            <div style={{
+              padding: "8px 10px",
+              borderRadius: 8,
+              fontSize: 11,
+              fontWeight: 600,
+              background: minTooHigh ? "#fffbeb" : "#f0fdf4",
+              color: minTooHigh ? "#b45309" : "#15803d",
+              border: `1px solid ${minTooHigh ? "#fde68a" : "#bbf7d0"}`
+            }}>
+              {minTooHigh
+                ? `Warning: #${matchedService.service} (${matchedService.name}) has Min ${matchedService.min} > ${qtyNum}. Pick a service with Min <= ${qtyNum}.`
+                : `✓ Assigned #${matchedService.service} — ${matchedService.name} (Min: ${matchedService.min}, Rate: ₹${matchedService.rate}/1K)`}
+            </div>
+          ) : (
+            <div style={{ padding: "8px 10px", borderRadius: 8, fontSize: 11, background: "#f8fafc", color: "#475569", border: "1px solid #e2e8f0" }}>
+              Assigned Service ID: <strong>#{String(serviceId).trim()}</strong> (click Sync list above to verify min/rate from Red Famosa).
+            </div>
+          )
+        ) : (
+          <div style={{ padding: "8px 10px", borderRadius: 8, fontSize: 11, background: "#fffbeb", color: "#b45309", border: "1px solid #fde68a" }}>
+            No Provider Service ID assigned yet — the welcome offer stays hidden until a Service ID is saved.
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function ConfigEditor({ config, setConfig, onSave, busy }) {
+  const [rfServices, setRfServices] = useState([]);
+  const [loadingServices, setLoadingServices] = useState(false);
+
+  const loadRfServices = useCallback(() => {
+    setLoadingServices(true);
+    apiFetch(API.redfamosaServices)
+      .then((res) => setRfServices(Array.isArray(res) ? res : []))
+      .catch(() => {})
+      .finally(() => setLoadingServices(false));
+  }, []);
+
+  useEffect(() => {
+    loadRfServices();
+  }, [loadRfServices]);
+
   const toggle = (k) => setConfig({ ...config, [k]: !config[k] });
   return (
     <div className="settings-grid">
@@ -2193,6 +2337,15 @@ function ConfigEditor({ config, setConfig, onSave, busy }) {
           ))}
         </div>
       </div>
+      <WelcomeOfferConfigCard
+        enabled={Boolean(config.welcomeOfferEnabled ?? true)}
+        serviceId={config.welcomeOfferServiceId ?? ""}
+        quantity={config.welcomeOfferQuantity ?? 100}
+        rfServices={rfServices}
+        loadingServices={loadingServices}
+        onReloadServices={loadRfServices}
+        onChange={(patch) => setConfig((prev) => ({ ...prev, ...patch }))}
+      />
       <div className="panel editor-panel">
         <div className="panel-head"><div><span className="eyebrow">SUPPORT + LEGAL</span><h3>App copy & support channels</h3></div></div>
         <div className="editor-grid">
@@ -2802,15 +2955,27 @@ function ResellerNetworkPage({ notify }) {
 }
 
 function SettingsPage({ notify }) {
-  const [toggles, setToggles] = useState({ registration: true, payments: true, orders: true, maintenance: false, notifications: true });
+  const [toggles, setToggles] = useState({ registration: true, payments: true, orders: true, maintenance: false, notifications: true, welcomeOfferEnabled: true });
+  const [welcomeConfig, setWelcomeConfig] = useState({ welcomeOfferServiceId: "", welcomeOfferQuantity: 100 });
+  const [rfServices, setRfServices] = useState([]);
+  const [loadingServices, setLoadingServices] = useState(false);
   const [apiUrl, setApiUrl] = useState(BACKEND_CONFIG.baseUrl);
   const [env, setEnv] = useState("production");
   const [role, setRole] = useState("super_admin");
   const [busy, setBusy] = useState(false);
   const [googlePlayActive, setGooglePlayActive] = useState(false);
 
+  const loadRfServices = useCallback(() => {
+    setLoadingServices(true);
+    apiFetch(API.redfamosaServices)
+      .then((res) => setRfServices(Array.isArray(res) ? res : []))
+      .catch(() => {})
+      .finally(() => setLoadingServices(false));
+  }, []);
+
   useEffect(() => {
     let alive = true;
+    loadRfServices();
     apiFetch(API.config)
       .then((res) => {
         const c = res?.config || res?.data || res;
@@ -2821,8 +2986,13 @@ function SettingsPage({ notify }) {
             ...(c.payments !== undefined ? { payments: Boolean(c.payments) } : {}),
             ...(c.orders !== undefined ? { orders: Boolean(c.orders) } : {}),
             ...(c.maintenance !== undefined ? { maintenance: Boolean(c.maintenance) } : {}),
-            ...(c.notifications !== undefined ? { notifications: Boolean(c.notifications) } : {})
+            ...(c.notifications !== undefined ? { notifications: Boolean(c.notifications) } : {}),
+            ...(c.welcomeOfferEnabled !== undefined ? { welcomeOfferEnabled: Boolean(c.welcomeOfferEnabled) } : {})
           }));
+          setWelcomeConfig({
+            welcomeOfferServiceId: String(c.welcomeOfferServiceId ?? ""),
+            welcomeOfferQuantity: Number(c.welcomeOfferQuantity) > 0 ? Number(c.welcomeOfferQuantity) : 100
+          });
         }
         if (alive && res && res.googlePlayActive !== undefined) {
           setGooglePlayActive(Boolean(res.googlePlayActive));
@@ -2830,7 +3000,7 @@ function SettingsPage({ notify }) {
       })
       .catch(() => {});
     return () => { alive = false; };
-  }, []);
+  }, [loadRfServices]);
 
   function toggle(key) { setToggles((v) => ({ ...v, [key]: !v[key] })); }
 
@@ -2839,9 +3009,13 @@ function SettingsPage({ notify }) {
     try {
       await apiFetch(API.config, {
         method: "PUT",
-        body: JSON.stringify(toggles)
+        body: JSON.stringify({
+          ...toggles,
+          welcomeOfferServiceId: String(welcomeConfig.welcomeOfferServiceId ?? "").trim(),
+          welcomeOfferQuantity: Math.max(1, Math.round(Number(welcomeConfig.welcomeOfferQuantity) || 100))
+        })
       });
-      notify("Settings saved ⚡", "Global feature switches and configuration updated on the backend.");
+      notify("Settings saved ⚡", "Global feature switches and Welcome Offer settings updated on the backend.");
     } catch (e) {
       notify("Save failed", e.message || "Could not update configuration.");
     } finally {
@@ -2883,6 +3057,26 @@ function SettingsPage({ notify }) {
           </div>
           <div className="security-note"><Lock size={16} /><span>Secret keys belong in server environment variables, never here.</span></div>
         </div>
+        <WelcomeOfferConfigCard
+          enabled={toggles.welcomeOfferEnabled}
+          serviceId={welcomeConfig.welcomeOfferServiceId}
+          quantity={welcomeConfig.welcomeOfferQuantity}
+          rfServices={rfServices}
+          loadingServices={loadingServices}
+          onReloadServices={loadRfServices}
+          onChange={(patch) => {
+            if (Object.prototype.hasOwnProperty.call(patch, "welcomeOfferEnabled")) {
+              setToggles((v) => ({ ...v, welcomeOfferEnabled: Boolean(patch.welcomeOfferEnabled) }));
+            }
+            if (Object.prototype.hasOwnProperty.call(patch, "welcomeOfferServiceId") || Object.prototype.hasOwnProperty.call(patch, "welcomeOfferQuantity")) {
+              setWelcomeConfig((v) => ({
+                ...v,
+                ...(Object.prototype.hasOwnProperty.call(patch, "welcomeOfferServiceId") ? { welcomeOfferServiceId: patch.welcomeOfferServiceId } : {}),
+                ...(Object.prototype.hasOwnProperty.call(patch, "welcomeOfferQuantity") ? { welcomeOfferQuantity: patch.welcomeOfferQuantity } : {})
+              }));
+            }
+          }}
+        />
       </div>
       <div className="panel editor-panel" style={{ marginTop: 16 }}>
         <div className="panel-head"><div><span className="eyebrow">AUDIT</span><h3>Recommended backend guardrails</h3></div></div>
@@ -3049,8 +3243,13 @@ function UserDrawer({ user, notify, onUserUpdated }) {
             </div>
           )}
           <span style={{ fontSize: 11, color: "#64748b", wordBreak: "break-all" }}>{user.email}</span>
-          <div className="drawer-inline" style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4 }}>
+          <div className="drawer-inline" style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4, flexWrap: "wrap" }}>
             <StatusPill status={status} />
+            {user.welcomeOfferClaimed && (
+              <span style={{ fontSize: 10, padding: "2px 7px", borderRadius: 999, background: "#ecfdf5", color: "#047857", fontWeight: 700, border: "1px solid #a7f3d0" }}>
+                Welcome Gift Claimed
+              </span>
+            )}
             <span style={{ fontSize: 10, color: "#94a3b8" }}>{user.id}</span>
           </div>
         </div>
